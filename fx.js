@@ -7,7 +7,7 @@ export const NOISE = `
   float fbm(vec2 p) { float a = .5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * n2(p); p = p * 2.03 + 17.1; a *= .5; } return s; }`;
 
 class Particles {
-  constructor(max, add, fire) {
+  constructor(max, add, fire, blood) {
     this.max = max; this.i = 0; const g = this.g = new THREE.InstancedBufferGeometry(); g.instanceCount = max;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     this.at = {}; for (const [n, k] of [['aP', 3], ['aV', 3], ['aT', 4], ['aC', 3], ['aG', 4]]) { const b = this.at[n] = new THREE.InstancedBufferAttribute(new Float32Array(max * k), k); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, b); }
@@ -15,12 +15,13 @@ class Particles {
     this.u = { uTime: { value: 0 }, uScale: { value: 1 } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, ...(fire ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } : { blending: add ? THREE.AdditiveBlending : THREE.NormalBlending }),
       vertexShader: `attribute vec3 aP, aV, aC; attribute vec4 aT, aG; uniform float uTime, uScale; varying vec2 vU; varying vec4 vC; varying float vS;
-        void main() { float t = uTime - aT.x, k = t / aT.y; if (t < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        void main() { float t = uTime - aT.x, k = t / aT.y; if (t < 0.0 || k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float d = max(aG.y, .001), e = (1.0 - exp(-d * t)) / d; vec3 p = aP + aV * e + vec3(0.0, .5 * aG.x * t * t, 0.0); vec3 v = aV * exp(-d * t) + vec3(0.0, aG.x * t, 0.0); if (aG.x < -1.0) p.y = max(p.y, .012);
-          vec4 m = modelViewMatrix * vec4(p, 1.0); vec3 q = mat3(modelViewMatrix) * v; float s = aT.z * uScale * mix(1.0, aG.w, k); vec2 dir = length(q.xy) > .0001 ? normalize(q.xy) : vec2(0.0, 1.0); float st = 1.0 + aG.z * length(q) / uScale;
+          vec4 m = modelViewMatrix * vec4(p, 1.0); ${blood ? 'if (-m.z < .55 * uScale) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }' : ''} vec3 q = mat3(modelViewMatrix) * v; float s = aT.z * uScale * mix(1.0, aG.w, k);${blood ? ' s = min(s, -m.z * .0065);' : ''} vec2 dir = length(q.xy) > .0001 ? normalize(q.xy) : vec2(0.0, 1.0); float st = 1.0 + aG.z * length(q) / uScale;
           float an = aT.w; vec2 c = aG.z > 0.0 ? position.x * vec2(dir.y, -dir.x) + position.y * dir * st : mat2(cos(an + t * .4), sin(an + t * .4), -sin(an + t * .4), cos(an + t * .4)) * position.xy; m.xy += c * s;
           vU = position.xy; vS = an; vC = vec4(aC, k); gl_Position = projectionMatrix * m; }`,
       fragmentShader: add ? `varying vec2 vU; varying vec4 vC; void main() { float r = length(vU); float a = pow(max(0.0, 1.0 - r), 1.8) * pow(max(1.0 - vC.w, 0.0), .7); gl_FragColor = vec4(vC.rgb * a + vec3(a * a * a * .8) * max(max(vC.r, vC.g), vC.b), a); }`
+        : blood ? NOISE + `varying vec2 vU; varying vec4 vC; varying float vS; void main() { float r = length(vU), n = fbm(vU * vec2(2.1, 1.3) + vS * 9.0), a = smoothstep(1.0, .72, r + (n - .42) * .62); if (a < .05) discard; float z = sqrt(max(0.0, 1.0 - r * r)); float s = pow(max(dot(normalize(vec3(vU + (n - .5) * .5, z + .05)), vec3(.40, .70, .59)), 0.0), 22.0); gl_FragColor = vec4(vC.rgb * (.25 + .8 * z * n * 1.6) + s * (vC.rgb * .8 + .05), a); }`
         : fire ? NOISE + `varying vec2 vU; varying vec4 vC; varying float vS; void main() { float r = length(vU), k = vC.w; float n = fbm(vU * 1.7 + vS * 9.0 + vec2(k * .9, -k * 1.6)); float a = smoothstep(1.0, .25, r + (n - .5) * 1.25) * smoothstep(0.0, .06, k); if (a < .01) discard; float h = max(0.0, (1.0 - k * 1.55) * (.45 + n * 1.1) * (1.15 - r * .7)); vec3 hot = vC.rgb * h * h * (vC.g > vC.r ? 2.3 : 3.6) + vec3(h * h * h * h * h) * (vC.g > vC.r ? vec3(.25, .7, .45) : vec3(1.2)); float s = a * (1.0 - k) * (.14 + .34 * k); gl_FragColor = vec4(hot * a + vec3(.012, .011, .012) * s, min(1.0, s + a * h * .5)); }`
         : NOISE + `varying vec2 vU; varying vec4 vC; varying float vS; void main() { float r = length(vU); float n = fbm(vU * 1.6 + vS * 7.0 + vC.w * .6); float a = smoothstep(1.0, .2, r + (n - .5) * .9) * (1.0 - vC.w) * smoothstep(0.0, .12, vC.w); if (a < .01) discard; gl_FragColor = vec4(vC.rgb * (.65 + n * .7), a * .24); }` }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = add ? 6 : 5;
@@ -36,7 +37,7 @@ const shader = (fs, u, o = {}) => new THREE.ShaderMaterial({ uniforms: u, transp
 export class FX {
   constructor(parent, camera) {
     this.parent = parent; this.camera = camera; this.t = 0; this.live = []; this.trails = [];
-    this.sparks = new Particles(2600, true); this.smoke = new Particles(700, false); this.flame = new Particles(900, false, true); parent.add(this.smoke.mesh, this.flame.mesh, this.sparks.mesh);
+    this.sparks = new Particles(2600, true); this.smoke = new Particles(700, false); this.flame = new Particles(900, false, true); this.blood = new Particles(4200, false, false, true); parent.add(this.blood.mesh, this.smoke.mesh, this.flame.mesh, this.sparks.mesh);
     this.lights = [0, 1].map(() => { const l = new THREE.PointLight(0xffffff, 0, 7, 1.8); parent.add(l); return l; }); this.li = 0; this.lightScale = 1;
     this.quad = new THREE.PlaneGeometry(2, 2); this.flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   }
@@ -44,11 +45,11 @@ export class FX {
   add(obj, life, fn) { if (obj) this.parent.add(obj); const e = { obj, life, t: 0, fn }; this.live.push(e); return e; }
   end(e) { e.t = 1e9; }
   update(dt) {
-    this.t += dt; this.sparks.update(this.t); this.smoke.update(this.t); this.flame.update(this.t);
+    this.t += dt; this.sparks.update(this.t); this.smoke.update(this.t); this.flame.update(this.t); this.blood.update(this.t);
     for (let i = this.live.length - 1; i >= 0; i--) { const e = this.live[i]; e.t += dt; const k = Math.min(1, e.t / e.life); if (e.t < 1e8) e.fn?.(k, e.t, dt); if (k >= 1) { this.live.splice(i, 1); if (e.obj) { e.obj.removeFromParent(); e.obj.traverse?.(o => { if (o.isMesh && o.geometry !== this.quad && o.geometry !== this.flat) o.geometry.dispose(); o.material?.dispose?.(); }); } } }
     for (const t of this.trails) t.update(dt);
   }
-  setScale(s) { this.sparks.u.uScale.value = this.smoke.u.uScale.value = this.flame.u.uScale.value = s; this.lightScale = s; }
+  setScale(s) { this.sparks.u.uScale.value = this.smoke.u.uScale.value = this.flame.u.uScale.value = this.blood.u.uScale.value = s; this.lightScale = s; }
   flash(p, c, power = 6, life = .35) { const l = this.lights[this.li++ % 2]; l.color.copy(c); l.position.copy(p); if (l.e) this.end(l.e); l.e = this.add(null, life, k => { l.intensity = power * (1 - k) ** 2 * this.lightScale ** 2; l.distance = 7 * this.lightScale; }); setTimeout(() => { if (!this.live.includes(l.e)) l.intensity = 0; }, life * 6000); }
 
   burst(p, c, n = 40, { speed = 3, up = 1, size = .022, life = .7, dir = null, spread = 1, g = -7, stretch = .35 } = {}) {

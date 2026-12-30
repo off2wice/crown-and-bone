@@ -12,17 +12,17 @@ export const toSq = (x, z) => { const f = Math.floor(x + 4), r = Math.floor(4 - 
 
 const LIGHT = new THREE.Color(.17, .155, .135), DARK = new THREE.Color(.03, .028, .029);
 export class Board {
-  constructor(parent) {
+  constructor(parent, stain) {
     this.parent = parent; this.t = 0; this.waves = []; this.y = new Float32Array(128); this.gone = {}; this.rise = {}; this.lift = new Float32Array(128); this.tilt = Array.from({ length: 128 }, () => [0, 0]);
     const g = new RoundedBoxGeometry(.995, .34, .995, 2, .026), n = 64; g.setAttribute('aSq', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)); this.hl = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); this.hl.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aHL', this.hl);
     this.scars = Array.from({ length: 20 }, () => new THREE.Vector4(99, 99, 0, 0)); this.lines = Array.from({ length: 4 }, () => new THREE.Vector4(99, 99, 99, 99)); this.lineHeat = [0, 0, 0, 0]; this.si = 0; this.ln = 0;
-    this.u = { uT: { value: 0 }, uScars: { value: this.scars }, uLines: { value: this.lines }, uLineHeat: { value: this.lineHeat } };
+    this.u = { uT: { value: 0 }, uScars: { value: this.scars }, uLines: { value: this.lines }, uLineHeat: { value: this.lineHeat }, uStain: { value: stain } };
     const m = new THREE.MeshStandardMaterial({ roughness: .78, metalness: .05 });
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.u);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aSq; attribute float aHL; varying vec3 vB; varying vec3 vL; varying float vD, vH, vTop;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vB = position + vec3(aSq.x, 0.0, aSq.y); vD = aSq.z; vH = aHL; vTop = normal.y;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE + `
-        varying vec3 vB, vL; varying float vD, vH, vTop; uniform float uT; uniform vec4 uScars[20], uLines[4]; uniform float uLineHeat[4]; float gCrack, gHeat, gDust;
+        varying vec3 vB, vL; varying float vD, vH, vTop; uniform float uT; uniform vec4 uScars[20], uLines[4]; uniform float uLineHeat[4]; uniform sampler2D uStain; float gCrack, gHeat, gDust, gBlood, gWet;
         vec2 h22(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
         float cells(vec2 x) { vec2 n = floor(x), f = fract(x), mg, mr; float md = 8.0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(i, j), r = g + h22(n + g) - f; float d = dot(r, r); if (d < md) { md = d; mr = r; mg = g; } } md = 8.0; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 g = mg + vec2(i, j), r = g + h22(n + g) - f; if (dot(mr - r, mr - r) > .00001) md = min(md, dot(.5 * (mr + r), normalize(r - mr))); } return md; }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -32,9 +32,11 @@ export class Board {
           gCrack = 0.0; gHeat = 0.0; gDust = 0.0; float near = 9.0; for (int i = 0; i < 20; i++) { float d = distance(vB.xz, uScars[i].xy) / max(uScars[i].z, .001) + (n1 - .5) * .5; if (uScars[i].z > 0.0 && d < 1.0) { gDust = max(gDust, 1.0 - d); gHeat = max(gHeat, uScars[i].w * (1.0 - d)); } }
           float ld = 0.0, lh = 0.0; for (int i = 0; i < 4; i++) { vec2 a = uLines[i].xy, b = uLines[i].zw - a, p = vB.xz - a; float L = max(dot(b, b), .001), h = clamp(dot(p, b) / L, 0.0, 1.0); float w = (fbm(vec2(h * 14.0, float(i) * 9.0)) - .5) * .32; vec2 nb = vec2(-b.y, b.x) / sqrt(L); float d = abs(dot(p - b * h, nb) + w) + length(p - b * h) * step(.999, abs(h * 2.0 - 1.0)); float k = smoothstep(.055, .0, d) * step(uLines[i].x, 50.0); ld = max(ld, k); lh = max(lh, uLineHeat[i] * (k + smoothstep(.3, .0, d) * .3)); }
           if (gDust > 0.0) { float ce = cells(vB.xz * 5.5 + vB.y * 3.0), ce2 = cells(vB.xz * 13.0); gCrack = smoothstep(.06, .0, ce) * smoothstep(0.0, .35, gDust) + smoothstep(.05, .0, ce2) * smoothstep(.45, .8, gDust) * .8; }
+          { vec4 st = texture2D(uStain, vB.xz / 9.4 + .5); float bn = 1.0 + (n4 - .5) * 1.1 + (fbm(vB.xz * 41.0) - .5) * .7, r1 = st.r * bn, g1 = st.g * bn, br = smoothstep(.20, .27, r1), bg = smoothstep(.20, .27, g1); gWet = smoothstep(.12, .6, st.b); gBlood = max(br, bg);
+            vec3 red = mix(vec3(.165, .0025, .003), vec3(.042, .0006, .001), smoothstep(.25, .95, r1)); red = mix(vec3(.040, .006, .004), red, .3 + .7 * gWet); vec3 rot = mix(vec3(.016, .038, .010), vec3(.004, .010, .003), smoothstep(.25, .95, g1)); rot *= .5 + .5 * gWet; float hold = .58 + .38 * gWet; c = mix(c, rot, bg * hold); c = mix(c, red, br * hold); } // Dried blood lets the squares show through.
           gCrack = max(gCrack, ld); c *= 1.0 - .55 * smoothstep(0.0, .9, gDust) * (.6 + n4 * .6); c *= 1.0 - .92 * min(gCrack, 1.0); diffuseColor.rgb = c;`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(.92 - .5 * fbm(vB.xz * 5.0 + 9.0) * (vD * .6 + .4), .3, 1.0);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ float hh = fbm(vB.xz * 9.0 + vB.y * 7.0) * .5 + fbm(vB.xz * 30.0) * .18 - gCrack * .5; vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (dFdx(hh) * r1 + dFdy(hh) * r2); float ls = max(abs(det), 1e-9); normal = normalize(ls * normal - gr * .035 * length(dx + dy) / max(length(fwidth(vB)), 1e-6)); }')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(.92 - .5 * fbm(vB.xz * 5.0 + 9.0) * (vD * .6 + .4), .3, 1.0); roughnessFactor = mix(roughnessFactor, mix(.55, .09, gWet), gBlood);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ float hh = fbm(vB.xz * 9.0 + vB.y * 7.0) * .5 + fbm(vB.xz * 30.0) * .18 - gCrack * .5; hh = mix(hh, .45 + hh * .18, gBlood); vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (dFdx(hh) * r1 + dFdy(hh) * r2); float ls = max(abs(det), 1e-9); normal = normalize(ls * normal - gr * .035 * length(dx + dy) / max(length(fwidth(vB)), 1e-6)); }')
         .replace('#include <emissivemap_fragment>', `
           vec3 fire = mix(vec3(1.0, .16, .02), vec3(1.0, .75, .3), min(1.0, gHeat)); totalEmissiveRadiance += fire * (gCrack * gHeat * (vTop > .5 ? 2.5 : 1.0) + gHeat * gHeat * gDust * .5); totalEmissiveRadiance += vec3(1.0, .36, .06) * lh * (vTop > .5 ? 3.2 : 1.1);
           if (vTop > .5 && vH > .5) { float r = length(vL.xz), q = max(abs(vL.x), abs(vL.z)), pu = .75 + .25 * sin(uT * 4.0); float fr = smoothstep(.05, .0, abs(q - .43));
@@ -69,7 +71,7 @@ export class Board {
   fissure(a, b) { const i = this.ln++ % 4; this.lines[i].set(a.x, a.z, b.x, b.z); this.lineHeat[i] = 1.4; this.waves.push({ t: 0, life: 2.4, line: [a.x, a.z, b.x, b.z], amp: .34 }); }
   wave(x, z, amp = .5, { speed = 5.5, width = .9, life = 2.2, reach = 5 } = {}) { this.waves.push({ t: 0, life, x, z, amp, speed, width, reach }); }
   // Smashes one tile into flying blocks and leaves a hole down to the fire.
-  smash(s, debris, { from = null, power = 2.6, up = 3.4, n = 17 } = {}) {
+  smash(s, debris, { from = null, power = 2.6, up = 3.4, n = 17 } = {}) { this.onSmash?.(...toXZ(s));
     if (this.gone[s] || !(s in this.ix)) return false; const i = this.ix[s]; this.mesh.getMatrixAt(i, M); const m = chunkMaterial({}, 0, ((s >> 4) + s) & 1 ? LIGHT : DARK), t = trisOf(this.lump ||= new THREE.BoxGeometry(.99, .34, .99, 4, 1, 4), M); this.gone[s] = m; delete this.rise[s]; this.place(); const [x, z] = toXZ(s), p = from || new THREE.Vector3(x, -.6, z);
     for (const c of splitSolid(t, n, .35)) { const q = chunkMesh(c, m), v = q.position.clone().sub(p).setY(0); if (v.lengthSq() > .001) v.normalize(); v.multiplyScalar(power * (.25 + Math.random() * .9)); v.y = up * (.35 + Math.random() * .85); debris.add(q, v, new THREE.Vector3((Math.random() - .5) * 14, (Math.random() - .5) * 9, (Math.random() - .5) * 14), { break: q.userData.size > .5 && Math.random() < .5 ? 4 : 0, life: 3.2 + Math.random() * 2.6 }); }
     debris.wake(x, z, .9); return m;

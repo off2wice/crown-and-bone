@@ -1,7 +1,8 @@
 // Everything that breaks off or rises up: solid shards, bones, skeletal hands, blades of light, ghosts and falling pillars.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE } from './fx.js';
+import { N3 } from './noise.js';
 import { cutSolid, splitSolid, chunkMesh, chunkMaterial } from './fracture.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (s = 1) => (Math.random() * 2 - 1) * s, M = new THREE.Matrix4(), S = V(), DQ = new THREE.Quaternion(), AX = V();
 
@@ -25,23 +26,23 @@ function boneMaterial(clip = -9) {
 export class Shards {
   constructor(parent, floor) {
     this.floor = floor; this.eye = V(0, 99, 0); const rock = new THREE.IcosahedronGeometry(.5, 0), p = rock.attributes.position, h = {}; for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join(), f = h[k] ||= .55 + Math.random() * .75; p.setXYZ(i, p.getX(i) * f, p.getY(i) * f * .8, p.getZ(i) * f); } rock.computeVertexNormals();
-    this.sets = { rock: this.set(parent, rock, 650), bone: this.set(parent, boneGeo(1, .11, 6).translate(0, -.5, 0), 320) };
+    this.sets = { rock: this.set(parent, rock, 650), bone: this.set(parent, boneGeo(1, .11, 6).translate(0, -.5, 0), 320), meat: this.set(parent, meatGeo(), 420, .17) };
   }
-  set(parent, g, max) {
-    const glow = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); glow.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aGlow', glow); const m = new THREE.MeshStandardMaterial({ roughness: .82, metalness: .15 });
-    m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aGlow; varying vec3 vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aGlow;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vG;'); };
+  set(parent, g, max, rough = .82) {
+    const glow = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); glow.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aGlow', glow); const m = new THREE.MeshStandardMaterial({ roughness: rough, metalness: rough > .5 ? .15 : 0 });
+    m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aGlow; varying vec3 vG, vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aGlow;' + (rough < .5 ? ' vO = position;' : '')); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG, vO;' + N3).replace('#include <emissivemap_fragment>', (rough < .5 ? 'float f = n3(vO * vec3(13.0, 13.0, 4.0)) * .65 + n3(vO * 19.0) * .35; diffuseColor.rgb *= .12 + f * f * 3.0; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .27, .18) * (.4 + diffuseColor.r * 2.0), smoothstep(.70, .80, n3(vO * vec3(16.0, 16.0, 5.0) + 7.0)) * .7); roughnessFactor = .18 + .4 * f; ' : '') + 'totalEmissiveRadiance += vG;'); }; m.customProgramCacheKey = () => 'shard' + (rough < .5);
     const mesh = new THREE.InstancedMesh(g, m, max); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.setColorAt(0, new THREE.Color(1, 1, 1)); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; parent.add(mesh); return { mesh, glow, max, list: [] };
   }
   // Throws n shards from around p.
-  burst(kind, p, n, { r = .2, h = .35, speed = 3, up = 2.5, dir = null, size = .07, hot = null, color = null, pull = null } = {}) {
+  burst(kind, p, n, { r = .2, h = .35, speed = 3, up = 2.5, dir = null, size = .07, hot = null, color = null, pull = null, wet = -1 } = {}) {
     const set = this.sets[kind]; for (let i = 0; i < n; i++) { if (set.list.length >= set.max) set.list.shift(); const a = Math.random() * 6.283, q = Math.sqrt(Math.random()), v = V(Math.cos(a) * speed * (.2 + Math.random()), up * (.25 + Math.random()), Math.sin(a) * speed * (.2 + Math.random())); if (dir) v.addScaledVector(dir, speed * (.4 + Math.random() * 1.1)); const s = size * (.35 + Math.random() ** 2.2 * 1.9), g = .75 + Math.random() * .5;
-      set.list.push({ p: V(p.x + Math.cos(a) * q * r, p.y + rnd(h), p.z + Math.sin(a) * q * r), v, q: new THREE.Quaternion().setFromAxisAngle(V(rnd(), rnd(), rnd()).normalize(), Math.random() * 6), w: V(rnd(16), rnd(16), rnd(16)), s, t: 0, life: 4 + Math.random() * 6, hot, heat: hot ? .5 + Math.random() * .8 : 0, c: (color || (kind === 'bone' ? BONE : ROCK)).clone().multiplyScalar(g), pull }); }
+      set.list.push({ p: V(p.x + Math.cos(a) * q * r, p.y + rnd(h), p.z + Math.sin(a) * q * r), v, q: new THREE.Quaternion().setFromAxisAngle(V(rnd(), rnd(), rnd()).normalize(), Math.random() * 6), w: V(rnd(16), rnd(16), rnd(16)), s, t: 0, life: 4 + Math.random() * 6, hot, heat: hot ? .5 + Math.random() * .8 : 0, c: (color || (kind === 'bone' ? BONE : ROCK)).clone().multiplyScalar(g), pull, wet }); }
   }
   update(dt) {
     for (const k in this.sets) { const { mesh, glow, list } = this.sets[k]; let n = 0;
       for (let i = list.length - 1; i >= 0; i--) { const e = list[i]; e.t += dt; let s = e.s; if (e.t > e.life) { s *= 1 - (e.t - e.life); if (s <= .001) { list.splice(i, 1); continue; } }
         if (e.pull) { const d = S.copy(e.pull.at).sub(e.p).length(); if (d < .16) { list.splice(i, 1); continue; } AX.crossVectors(S.normalize(), e.pull.axis); e.v.multiplyScalar(Math.exp(-2 * dt)).addScaledVector(S, e.pull.g * dt * (1 + .5 / d)).addScaledVector(AX, e.pull.spin * dt); e.p.addScaledVector(e.v, dt); }
-        else if (!e.still) { e.v.y -= 9.5 * dt; e.p.addScaledVector(e.v, dt); const f = this.floor(e.p.x, e.p.z) + e.s * .32; if (e.p.y < f) { if (f < -.5 && f > -1) { list.splice(i, 1); continue; } e.p.y = f; const hit = -e.v.y; e.v.y = hit > .7 ? hit * .32 : 0; e.v.x *= .62; e.v.z *= .62; e.w.multiplyScalar(.55); if (hit < .7 && e.v.x ** 2 + e.v.z ** 2 < .03) e.still = true; } if (e.p.y < -5) { list.splice(i, 1); continue; } }
+        else if (!e.still) { e.v.y -= 9.5 * dt; e.p.addScaledVector(e.v, dt); const f = this.floor(e.p.x, e.p.z) + e.s * .32; if (e.p.y < f) { if (f < -.5 && f > -1) { list.splice(i, 1); continue; } e.p.y = f; const hit = -e.v.y; if (e.wet >= 0 && hit > .7) this.onWet?.(e, hit); e.v.y = hit > .7 ? hit * .32 : 0; e.v.x *= .62; e.v.z *= .62; e.w.multiplyScalar(.55); if (hit < .7 && e.v.x ** 2 + e.v.z ** 2 < .03) e.still = true; } if (e.p.y < -5) { list.splice(i, 1); continue; } }
         const l = e.still ? 0 : e.w.length(); if (l > .01) e.q.premultiply(DQ.setFromAxisAngle(AX.copy(e.w).divideScalar(l), l * dt)); if (e.heat > 0) e.heat = Math.max(0, e.heat - dt * .42);
         if (e.p.distanceToSquared(this.eye) < .6) continue; mesh.setMatrixAt(n, M.compose(e.p, e.q, S.setScalar(s))); mesh.setColorAt(n, e.c); const g = e.hot ? e.heat ** 3 * (k === 'bone' ? .22 : .8) : 0; glow.setXYZ(n, e.hot ? e.hot.r * g : 0, e.hot ? e.hot.g * g : 0, e.hot ? e.hot.b * g : 0); n++; }
       mesh.count = n; if (n) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = glow.needsUpdate = true; }
@@ -49,6 +50,8 @@ export class Shards {
   wake() { for (const k in this.sets) for (const e of this.sets[k].list) e.still = false; }
   clear() { for (const k in this.sets) this.sets[k].list.length = 0; }
 }
+// A torn lump, longer than it is wide.
+function meatGeo() { const s = new THREE.IcosahedronGeometry(.5, 2); s.deleteAttribute('normal'); s.deleteAttribute('uv'); const g = mergeVertices(s, .001), p = g.attributes.position, h = {}; for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join(), f = h[k] ||= .62 + Math.random() * .5 + .25 * Math.sin(p.getZ(i) * 11 + p.getX(i) * 7); p.setXYZ(i, p.getX(i) * f * .72, p.getY(i) * f * .5, p.getZ(i) * f * 1.45); } g.computeVertexNormals(); return g; }
 const ROCK = new THREE.Color(.075, .068, .066), BONE = new THREE.Color(.42, .37, .28);
 
 // ---- A giant skeletal claw that rises out of the board, palm up ----

@@ -1,5 +1,6 @@
 // Destruction: freezes a character in its current pose, cuts it with real planes, and simulates the pieces.
 import * as THREE from 'three';
+import { N3 as NOISE3 } from './noise.js';
 
 const V = () => new THREE.Vector3(), a = V(), b = V(), c = V(), n0 = V(), M = new THREE.Matrix4(), N3 = new THREE.Matrix3();
 const MOLTEN = { w: new THREE.Color(1, .2, .025), b: new THREE.Color(.03, .85, .24) };
@@ -84,20 +85,22 @@ export function splitSolid(tris, n, up = .5) {
 export function chunkMaterial(src, side, stone = null) {
   const m = new THREE.MeshStandardMaterial({ ...(stone ? {} : { map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap }), metalness: 1, roughness: 1, alphaTest: .5, side: THREE.DoubleSide });
   if (stone) { m.color.copy(stone); m.metalness = .05; m.roughness = .85; }
-  const u = m.userData.u = { uDead: { value: 0 }, uHeat: { value: 1 }, uHot: { value: MOLTEN[side ? 'b' : 'w'] }, uAsh: { value: 0 }, uCut: { value: stone ? 1 : 0 } };
+  const u = m.userData.u = { uDead: { value: 0 }, uHeat: { value: 1 }, uHot: { value: MOLTEN[side ? 'b' : 'w'] }, uAsh: { value: 0 }, uCut: { value: stone ? 1 : 0 }, uGore: { value: 0 } };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying float vCap;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position; vCap = step(5.0, uv.x);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vObj; varying float vCap; uniform float uHeat, uAsh, uDead, uCut; uniform vec3 uHot;
-      float h3(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+      varying vec3 vObj; varying float vCap; uniform float uHeat, uAsh, uDead, uCut, uGore; uniform vec3 uHot;
+${NOISE3}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float ash = n3(vObj * 22.0) * .7 + n3(vObj * 60.0) * .3; if (uAsh > 0.0 && ash < uAsh) discard;`)
       .replace('#include <emissivemap_fragment>', `
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) * .5 + .025, uDead); float inside = !gl_FrontFacing && dot(normalize(vNormal), normalize(vViewPosition)) < .1 ? 1.0 : 0.0; float vein = .5 + .5 * n3(vObj * 34.0); if (uCut > .5) { inside = max(inside, vCap); float a = n3(vObj * 9.0), b = n3(vObj * 21.0 + 5.0); diffuseColor.rgb *= .45 + .9 * a; diffuseColor.rgb *= .7 + .6 * b; vein = pow(1.0 - abs(b - .5) * 2.0, 13.0) * (.25 + a) * .8 + .22 * uHeat * uHeat * smoothstep(.45, .9, a); }
         if (inside > .5) { diffuseColor.rgb = vec3(.035, .03, .03) + vein * .03; metalnessFactor = 0.0; roughnessFactor = .95; if (vCap < .5) { vec3 fn = cross(dFdx(vViewPosition), dFdy(vViewPosition)); if (dot(fn, fn) > 1e-20) normal = normalize(fn); } }
-        totalEmissiveRadiance += inside * uHot * (.2 + uHeat * 1.0 + pow(uHeat, 8.0) * 2.0) * uHeat * (uCut > .5 ? vein * 1.6 : vein * vein * .95);
+        // Flesh: wet and stringy with flecks of bone inside, and splashed with blood outside. 1 is the Order, 2 the Grave.
+        if (uGore > .5) { float f = n3(vObj * vec3(20.0, 55.0, 20.0)) * .6 + n3(vObj * 26.0) * .4, sp = n3(vObj * 13.0) * .62 + n3(vObj * 41.0) * .38; bool red = uGore < 1.5; vec3 wet = red ? vec3(.17, .002, .003) : vec3(.013, .034, .009);
+          if (inside > .5) { vec3 mt = red ? mix(vec3(.07, .001, .002), vec3(.36, .022, .018), f * f * 1.5) : mix(vec3(.010, .020, .007), vec3(.055, .095, .030), f * f * 1.5); mt = mix(mt, red ? vec3(.62, .47, .33) : vec3(.26, .24, .15), smoothstep(.74, .80, n3(vObj * 31.0 + 3.0))); diffuseColor.rgb = mt; roughnessFactor = .16; totalEmissiveRadiance += mt * .10; } else { float b = smoothstep(.50, .54, sp); diffuseColor.rgb = mix(diffuseColor.rgb, wet, b * .95); roughnessFactor = mix(roughnessFactor, .16, b); metalnessFactor *= 1.0 - b; } }
+        totalEmissiveRadiance += inside * uHot * (.2 + uHeat * 1.0 + pow(uHeat, 8.0) * 2.0) * uHeat * (uCut > .5 ? vein * 1.6 : vein * vein * .95) * (uGore > .5 ? .07 : 1.0);
         if (uAsh > 0.0) totalEmissiveRadiance += uHot * 5.0 * smoothstep(.07, 0.0, ash - uAsh);`);
   };
   m.customProgramCacheKey = () => 'chunk';
