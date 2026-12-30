@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crown and Bone</title>
+<meta name="claude:search" content="A dark fantasy 3D chess game where every capture is a violent, destructive duel, in the spirit of the classic battle chess games. Living knights called the Order fight the undead Grave on a stone board that cracks, ripples and burns. Play the computer at five levels, a friend on one screen, or a friend online who has the page open, with undo, hints and a move list. It also has an AR mode for glasses and headsets.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+@font-face{font-family:Title;src:url(fonts/title.woff2) format("woff2"),url(https://cdn.jsdelivr.net/npm/@fontsource/grenze-gotisch@5.2.8/files/grenze-gotisch-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:Text;src:url(fonts/text.woff2) format("woff2"),url(https://cdn.jsdelivr.net/npm/@fontsource/grenze@5.2.8/files/grenze-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Text;src:url(fonts/bold.woff2) format("woff2"),url(https://cdn.jsdelivr.net/npm/@fontsource/grenze@5.2.8/files/grenze-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{color-scheme:dark;--ash:#0d0b0c;--iron:#1b1719;--edge:#4a3d37;--bone:#e9dfcc;--dim:#a89b88;--gold:#e2a54a;--grave:#5fe39a;--blood:#e2452c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ash);color:var(--bone);font:400 18px/1.35 Text,Georgia,serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+button,select{font:600 17px/1 Text,Georgia,serif;color:var(--bone);background:#1b1719e6;border:1px solid var(--edge);border-radius:3px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover,select:hover{background:#2c2422;border-color:var(--gold)}
+button:focus-visible,select:focus-visible,#view:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default;background:#1b1719e6;border-color:var(--edge)}
+h1,h2{font:700 1em/.95 Title,Georgia,serif;margin:0;font-weight:700}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Chess board. Use the arrow keys to move the cursor and Enter to pick up or place a piece."></canvas>
+
+<style>
+#menu{position:fixed;inset:0;display:grid;align-content:safe center;justify-items:start;gap:20px;padding:max(24px,env(safe-area-inset-top)) max(6vw,24px) max(24px,env(safe-area-inset-bottom));background:linear-gradient(90deg,#0d0b0cf2 0,#0d0b0cb8 34%,#0d0b0c00 68%);transition:opacity .6s;overflow:auto}
+#menu.gone{opacity:0;pointer-events:none}
+#menu h1{font-size:clamp(64px,10.5vw,148px);line-height:.78;text-shadow:0 2px 30px #000}
+#menu form{display:grid;gap:14px;width:min(390px,100%)}
+#menu p{margin:0;max-width:34ch;color:var(--bone);text-shadow:0 1px 8px #000}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px}
+.row.two{grid-template-columns:1fr 1fr}
+.pick{position:relative}
+.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.pick span{display:grid;place-items:center;text-align:center;min-height:48px;padding:6px 8px;background:#1b1719e6;border:1px solid var(--edge);border-radius:3px;font-weight:600;line-height:1.05}
+.pick input:hover+span{border-color:var(--bone)}
+.pick input:focus-visible+span{outline:2px solid var(--gold);outline-offset:2px}
+.pick input:checked+span{background:var(--gold);border-color:var(--gold);color:#1a0f05}
+#menu .grave input:checked+span{background:var(--grave);border-color:var(--grave);color:#04160c}
+#go{min-height:60px;font:700 34px/1 Title,Georgia,serif;background:var(--blood);border-color:#ff7a5c;color:#fff6ea}
+#go:hover{background:#f4573b}
+#cr{background:none;border-color:transparent;padding:0;color:var(--dim)}#cr:hover{color:var(--bone)}#credits{padding:12px;width:min(900px,94vw);max-width:none;height:86vh}#credits[open]{display:grid;grid-template-rows:1fr auto;gap:10px}#crf{width:100%;height:100%;border:0}
+#load{height:6px;width:min(390px,100%);background:#2c2422;border-radius:3px;overflow:hidden}#load i{display:block;height:100%;width:0;background:var(--gold)}
+@media(max-width:700px){#menu{align-content:safe end;background:linear-gradient(0deg,#0d0b0cf7 30%,#0d0b0c00 90%);gap:14px}}
+</style>
+<section id="menu">
+  <h1>Crown<br>and Bone</h1>
+  <p id="lead">Chess to the death. Take a piece and watch what your fighter does to it.</p>
+  <div id="load"><i></i></div>
+  <form id="setup" hidden>
+    <div class="row two" role="radiogroup" aria-label="Who plays">
+      <label class="pick"><input type="radio" name="side" value="0" checked><span>The Order</span></label>
+      <label class="pick grave"><input type="radio" name="side" value="1"><span>The Grave</span></label>
+      <label class="pick"><input type="radio" name="side" value="2"><span>Two on this screen</span></label>
+      <label class="pick"><input type="radio" name="side" value="3"><span>Friend online</span></label>
+    </div>
+    <div class="row" id="levels" role="radiogroup" aria-label="Opponent"></div>
+    <div class="row" id="prefs" role="radiogroup" aria-label="Army you want online" hidden>
+      <label class="pick"><input type="radio" name="pref" value="0"><span>I want the Order</span></label>
+      <label class="pick grave"><input type="radio" name="pref" value="1"><span>I want the Grave</span></label>
+      <label class="pick"><input type="radio" name="pref" value="2" checked><span>Either one</span></label>
+    </div>
+    <button id="go">Go to war</button>
+    <button id="resume" type="button" hidden>Return to your last battle</button>
+  </form>
+  <button id="cr" type="button">Credits and licenses</button>
+</section>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;transition:opacity .5s}
+#hud.off,#hud.war>:not(#skip):not(#menuBtn){opacity:0}#hud.off *{pointer-events:none!important}
+#hud>*{position:absolute;pointer-events:auto;transition:opacity .35s}
+#state{left:max(18px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));pointer-events:none!important;text-shadow:0 1px 10px #000,0 0 3px #000}
+#state b{display:block;font:700 36px/1 Title,Georgia,serif}#state span{color:var(--dim)}
+#state.grave b{color:var(--grave)}#state.order b{color:#ffcb7d}
+#fallen{left:max(18px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 72px);font-size:22px;line-height:1.15;pointer-events:none!important;text-shadow:0 0 4px #000;max-width:min(46vw,260px)}
+#fallen .w{color:#ffcb7d}#fallen .b{color:var(--grave)}
+#log{right:max(14px,env(safe-area-inset-right));top:calc(max(14px,env(safe-area-inset-top)) + 54px);width:196px;max-height:min(46vh,380px);overflow:auto;background:#0d0b0cc9;border:1px solid var(--edge);border-radius:3px;padding:8px 12px;font-size:16px}
+#log ol{margin:0;padding:0;list-style:none}#log li{display:grid;grid-template-columns:28px 1fr 1fr;padding:2px 0}#log li i{color:var(--dim);font-style:normal}
+#bar{left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));display:flex;justify-content:center;flex-wrap:wrap;gap:6px;padding:0 12px;pointer-events:none!important}#bar>*{pointer-events:auto}
+#menuBtn{right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
+#skip{left:50%;bottom:max(20px,env(safe-area-inset-bottom));translate:-50%;opacity:0;pointer-events:none!important;color:var(--dim);text-shadow:0 0 6px #000}#hud.war #skip{opacity:1}
+#say{left:50%;top:15%;translate:-50%;font:700 clamp(44px,8vw,92px)/1 Title,Georgia,serif;text-align:center;text-shadow:0 3px 24px #000,0 0 6px #000;opacity:0;pointer-events:none!important;white-space:nowrap}
+#say.on{animation:say 1.9s ease-out}@keyframes say{0%{opacity:0;scale:1.5}12%{opacity:1;scale:1}70%{opacity:1}100%{opacity:0}}
+@media(max-width:700px){#log{display:none}#state b{font-size:29px}#bar button,#bar select{padding:0 11px;font-size:16px}#fallen{font-size:18px;top:calc(max(14px,env(safe-area-inset-top)) + 60px)}}
+</style>
+<div id="hud" class="off">
+  <div id="state" aria-live="polite"><b></b><span></span></div>
+  <div id="fallen" aria-label="Fallen pieces"></div>
+  <button id="menuBtn">Menu</button>
+  <div id="log" tabindex="0" aria-label="Moves"><ol></ol></div>
+  <div id="say" role="status"></div>
+  <div id="bar">
+    <button id="undo">Undo</button><button id="hint">Hint</button><button id="resign" hidden>Resign</button><button id="flip">Turn board</button>
+    <select id="mode" aria-label="Fights"><option value="full">Full fights</option><option value="quick">Quick fights</option><option value="off">No fights</option></select>
+    <select id="gfx" aria-label="Graphics"><option value="high">High detail</option><option value="low">Low detail</option></select>
+    <button id="snd" aria-pressed="true">Sound on</button><button id="ar" hidden>Enter AR</button>
+  </div>
+  <div id="skip">Click to skip</div>
+</div>
+
+<style>
+dialog{border:1px solid var(--edge);border-radius:4px;background:#141011f2;color:var(--bone);padding:26px;max-width:min(430px,92vw)}dialog::backdrop{background:#0006}
+dialog h2{font-size:54px;margin-bottom:8px}dialog p{margin:0 0 18px}dialog .row{margin:0}#waitLink{display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:18px}#waitUrl{font:16px Text,Georgia,serif;color:var(--bone);background:#0d0b0c;border:1px solid var(--edge);border-radius:3px;padding:0 10px;min-height:44px;width:100%}
+</style>
+<dialog id="credits" aria-label="Credits and licenses"><iframe id="crf" title="Credits and licenses"></iframe><button id="crx">Close</button></dialog>
+<dialog id="wait" aria-labelledby="wt"><h2 id="wt">Waiting for your friend</h2><p id="waitHow"></p><div id="waitLink" hidden><input id="waitUrl" readonly aria-label="Link for your friend"><button id="waitCopy" type="button">Copy link</button></div><p id="waitText" role="status"></p><div class="row"><button id="waitNo">Cancel</button></div></dialog>
+<dialog id="promo" aria-labelledby="pt"><h2 id="pt">Rise</h2><p>Your pawn crossed the board. What does it become?</p><div class="row"></div></dialog>
+<dialog id="over" aria-labelledby="ot"><h2 id="ot"></h2><p></p><div class="row"><button id="again">Fight again</button><button id="toMenu">Menu</button><button id="stay">See the board</button></div></dialog>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
