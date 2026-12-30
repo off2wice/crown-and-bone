@@ -84,7 +84,7 @@ window.claude?.hot?.snapshot(() => ({ moves: G.demo ? null : G.moves, side: G.si
 
 // ---- Computer opponent, on its own thread ----
 let worker = null, seq = 0; const wait = new Map();
-try { worker = new Worker(new URL('./engine.js', import.meta.url), { type: 'module' }); worker.onmessage = ({ data }) => { const p = wait.get(data.id); wait.delete(data.id); if (p) data.error ? p.no(new Error(data.error)) : p.ok(data.move); }; worker.onerror = e => { console.warn('Thinking on the main thread instead:', e.message || 'worker unavailable'); worker = null; for (const p of wait.values()) p.ok(think(new Chess(G.chess.fen()), p.level)); wait.clear(); }; } catch (e) { console.warn('Thinking on the main thread instead:', e.message); }
+try { worker = new Worker(new URL('./engine.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); worker.onmessage = ({ data }) => { const p = wait.get(data.id); wait.delete(data.id); if (p) data.error ? p.no(new Error(data.error)) : p.ok(data.move); }; worker.onerror = e => { console.warn('Thinking on the main thread instead:', e.message || 'worker unavailable'); worker = null; for (const p of wait.values()) p.ok(think(new Chess(G.chess.fen()), p.level)); wait.clear(); }; } catch (e) { console.warn('Thinking on the main thread instead:', e.message); }
 const ask = level => new Promise((ok, no) => { if (!worker) return setTimeout(() => { try { ok(think(new Chess(G.chess.fen()), level)); } catch (e) { no(e); } }, 60); const id = ++seq; wait.set(id, { ok, no, level }); worker.postMessage({ id, start: START, moves: G.moves, level }); });
 
 // ---- Turns ----

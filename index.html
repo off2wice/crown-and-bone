@@ -21,7 +21,15 @@ button:disabled{opacity:.4;cursor:default;background:#1b1719e6;border-color:var(
 h1,h2{font:700 1em/.95 Title,Georgia,serif;margin:0;font-weight:700}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script>
+// Raise this with every change. It is part of each file's address, so browsers fetch the new files instead of using saved ones.
+const VERSION = '9';
+{
+  const imports = { three: 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/' };
+  for (const f of ['army', 'board', 'engine', 'fights', 'fracture', 'fx', 'gore', 'link', 'models', 'noise', 'online', 'rubble', 'sound', 'stand', 'view', 'xr']) imports[`./${f}.js`] = `./${f}.js?v=${VERSION}`;
+  document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify({ imports }) }));
+}
+</script>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="Chess board. Use the arrow keys to move the cursor and Enter to pick up or place a piece."></canvas>
@@ -68,6 +76,7 @@ h1,h2{font:700 1em/.95 Title,Georgia,serif;margin:0;font-weight:700}
     <button id="resume" type="button" hidden>Return to your last battle</button>
   </form>
   <button id="cr" type="button">Credits and licenses</button>
+  <small id="ver"></small>
 </section>
 
 <style>
@@ -112,6 +121,9 @@ dialog h2{font-size:54px;margin-bottom:8px}dialog p{margin:0 0 18px}dialog .row{
 <dialog id="promo" aria-labelledby="pt"><h2 id="pt">Rise</h2><p>Your pawn crossed the board. What does it become?</p><div class="row"></div></dialog>
 <dialog id="over" aria-labelledby="ot"><h2 id="ot"></h2><p></p><div class="row"><button id="again">Fight again</button><button id="toMenu">Menu</button><button id="stay">See the board</button></div></dialog>
 
-<script type="module" src="game.js"></script>
+<script>
+document.getElementById('ver').textContent = 'Version ' + VERSION;
+document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: 'game.js?v=' + VERSION }));
+</script>
 </body>
 </html>

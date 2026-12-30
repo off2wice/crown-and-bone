@@ -21,7 +21,7 @@ export class Sound {
     const dec = new AC(1, 1, 44100), todo = [...Object.entries(SOUNDS).flatMap(([n, [k]]) => Array.from({ length: k }, (_, i) => n + i)), ...Object.keys(LOOPS)];
     const one = async id => {
       try {
-        const r = await fetch(new URL(`./snd/${id}.mp3`, import.meta.url)); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const r = await fetch(new URL(`./snd/${id}.mp3${new URL(import.meta.url).search}`, import.meta.url)); if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.arrayBuffer(), b = await new Promise((ok, no) => { const p = dec.decodeAudioData(data, ok, no); p?.catch?.(no); });
         // Some decoders leave a short silence in front. Skipping it keeps hits on the frame where they land.
         const d = b.getChannelData(0); let i = 0; while (i < 4000 && Math.abs(d[i]) < .004) i++; this.buf[id] = b; b.from = id in LOOPS ? (b.duration > LOOPS[id] + .02 ? 1105 / 44100 : 0) : Math.max(0, i - 8) / b.sampleRate;
